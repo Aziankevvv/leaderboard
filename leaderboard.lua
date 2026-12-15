@@ -16,7 +16,7 @@ local W,H=monitor.getSize()
 assert(W>=32 and H>=16, 'Monitor must have at least 32 x 16 characters at scale 0.5')
 local modemCount=0
 for _,name in ipairs(peripheral.getNames()) do
-  if (peripheral.hasType and peripheral.hasType(name,'modem')) or peripheral.getType(name)=='modem' then
+  if peripheral.getType(name)=='modem' then
     rednet.open(name); modemCount=modemCount+1
   end
 end
