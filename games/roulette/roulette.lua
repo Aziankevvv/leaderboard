@@ -1,6 +1,8 @@
 local lb = require('leaderboard_client')
 local lbNames = {}
 local args = {...}
+local originalPullEvent = os.pullEvent
+local guard
 local function game(...)
 -- Roulette fuer CC: Tweaked und BlackjackMP-Banking. Siehe README.md.
 local CONFIG = {
@@ -1183,11 +1185,13 @@ local function finishDecisions()
     status="Next round: select the next player or add a card."
   end
 end
+guard=lb.exitGuard(function() return #players==0 and not fs.exists(CONFIG.journal) end)
 loadHistory()
 math.randomseed((os.epoch and os.epoch("utc") or math.floor(os.clock()*1000))%2147483647)
 draw()
 while true do
-  local event,side,x,y=os.pullEvent()
+  local event,side,x,y=guard.pullEvent()
+  if event=="casino_admin_exit" then return end
   if event=="disk" and screen=="waiting" then
     cardInserted(side); draw()
   elseif event=="timer" and side==pressedTimer then
@@ -1270,4 +1274,7 @@ while true do
 end
 
 end
-parallel.waitForAny(function() game(table.unpack(args)) end, lb.worker)
+local ok,err=pcall(function() parallel.waitForAny(function() game(table.unpack(args)) end, lb.worker) end)
+if guard then guard.restore() end
+os.pullEvent=originalPullEvent
+if not ok then error(err,0) end

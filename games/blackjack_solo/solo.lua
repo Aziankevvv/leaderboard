@@ -1,6 +1,8 @@
 local lb = require('leaderboard_client')
 local lbNames = {}
 local args = {...}
+local originalPullEvent = os.pullEvent
+local guard
 local function game(...)
 -- Blackjack Solo for CC:Tweaked
 -- Runs on one computer with a modem, the bank server, and one floppy drive.
@@ -25,12 +27,17 @@ local limits = createLimits(limitsRole == "host")
 local originalPullEvent = os.pullEvent
 local adminPromptAllowed = false
 local promptingForPassword = false
+local adminCtrlHeld = false
 os.pullEvent = function(filter)
     while true do
         local event = {os.pullEventRaw(filter)}
-        if event[1] ~= "terminate" then
+        if event[1]=="key" and (event[2]==keys.leftCtrl or event[2]==keys.rightCtrl) then adminCtrlHeld=true
+        elseif event[1]=="key_up" and (event[2]==keys.leftCtrl or event[2]==keys.rightCtrl) then adminCtrlHeld=false end
+        local exitKey=event[1]=="key" and adminCtrlHeld and event[2]==keys.r
+        if event[1] ~= "terminate" and not exitKey then
             return table.unpack(event)
         elseif adminPromptAllowed and not promptingForPassword then
+            adminCtrlHeld=false
             promptingForPassword = true
             local previousTerminal = term.redirect(term.native())
             term.setBackgroundColor(colors.black)
@@ -770,4 +777,7 @@ term.setCursorPos(1, 1)
 print("Blackjack closed by administrator.")
 
 end
-parallel.waitForAny(function() game(table.unpack(args)) end, lb.worker)
+local ok,err=pcall(function() parallel.waitForAny(function() game(table.unpack(args)) end, lb.worker) end)
+if guard then guard.restore() end
+os.pullEvent=originalPullEvent
+if not ok then error(err,0) end

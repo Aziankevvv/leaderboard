@@ -1,6 +1,8 @@
 local lb = require('leaderboard_client')
 local lbNames = {}
 local args = {...}
+local originalPullEvent = os.pullEvent
+local guard
 local function game(...)
 -- Einstellungen: Peripherienamen mit "peripherals" bzw. probeweise ablesen.
 -- POKER_RELEASE=20261215-7
@@ -718,7 +720,7 @@ while true do
   if dirty then redraw(sendPlayers,renderTable) elseif sendPlayers then sendViews() end
 end
 end
-adminGuard=G.install({canExit=function() return state.pending==nil end})
+adminGuard=G.install({password='Filipp',canExit=function() return state.pending==nil end})
 -- Reserve the lime palette entry for a subdued felt seam, then restore it on exit.
 local oldPalette
 if tableMon.getPaletteColor and tableMon.setPaletteColor then
@@ -733,4 +735,7 @@ if oldPalette then pcall(tableMon.setPaletteColor,colors.lime,oldPalette[1],oldP
 if not ok then error(err,0) end
 
 end
-parallel.waitForAny(function() game(table.unpack(args)) end, lb.worker)
+local ok,err=pcall(function() parallel.waitForAny(function() game(table.unpack(args)) end, lb.worker) end)
+if guard then guard.restore() end
+os.pullEvent=originalPullEvent
+if not ok then error(err,0) end

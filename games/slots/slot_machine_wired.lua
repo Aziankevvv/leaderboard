@@ -1,6 +1,8 @@
 local lb = require('leaderboard_client')
 local lbNames = {}
 local args = {...}
+local originalPullEvent = os.pullEvent
+local guard
 local function game(...)
 -- Floppy slot machine using GregoryTheThird's NFP slot sprites.
 -- The original coin/card-label flow is replaced by the Mavric bank API.
@@ -95,6 +97,15 @@ end
 local cardId, pin, balance = nil, "", nil
 local page, status = "home", "Insert your floppy account card"
 local busy = false
+local pendingExit = false
+os.pullEvent = function(filter)
+    while true do
+        local event = {os.pullEventRaw(filter)}
+        if event[1] == "terminate" and busy then pendingExit = true
+        elseif event[1] == "terminate" then error("Terminated", 0)
+        else return (table.unpack or unpack)(event) end
+    end
+end
 local autoSpinEnabled, autoSpinTimer, autoBlink = false, nil, false
 local cardLimit = nil
 local passwordPromptActive, exitAuthorized, ctrlHeld = false, false, false
@@ -666,7 +677,8 @@ local function spin()
         end
     end
     busy = false
-    draw()
+    if pendingExit then pendingExit=false; autoSpinEnabled=false; requestExitPassword() end
+    if not exitAuthorized then draw() end
 end
 
 local function toggleAutoSpin()
@@ -835,4 +847,7 @@ while not exitAuthorized do
 end
 
 end
-parallel.waitForAny(function() game(table.unpack(args)) end, lb.worker)
+local ok,err=pcall(function() parallel.waitForAny(function() game(table.unpack(args)) end, lb.worker) end)
+if guard then guard.restore() end
+os.pullEvent=originalPullEvent
+if not ok then error(err,0) end

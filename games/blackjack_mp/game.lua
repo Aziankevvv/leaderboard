@@ -1,6 +1,8 @@
 local lb = require('leaderboard_client')
 local lbNames = {}
 local args = {...}
+local originalPullEvent = os.pullEvent
+local guard
 local function game(...)
 --Blackjack Multiplayer--
 
@@ -890,6 +892,11 @@ local monitorWidth, monitorHeight = m.getSize()
 if monitorWidth < 56 or monitorHeight < 26 then m.setTextScale(0.5) end
 term.redirect(m)
 
+guard=lb.exitGuard(function()
+    if roundInProgress then return false end
+    for _,seat in pairs(betting or {}) do if seat[2] then return false end end
+    return true
+end)
 local function runGame()
 while true do
     roundInProgress = false
@@ -949,7 +956,8 @@ while true do
         local isP = false
         local pNum = 0
         local tNum = 0
-        local data = {os.pullEvent()}
+        local data = {guard.pullEvent()}
+        if data[1] == "casino_admin_exit" then return end
         if refundBlocked and data[1] == "disk" then
             local isDrive = getDrive(data[2])
             if isDrive then disk.eject(data[2]) end
@@ -1370,4 +1378,7 @@ end
 parallel.waitForAny(runGame, runCooldownDisplays)
 
 end
-parallel.waitForAny(function() game(table.unpack(args)) end, lb.worker)
+local ok,err=pcall(function() parallel.waitForAny(function() game(table.unpack(args)) end, lb.worker) end)
+if guard then guard.restore() end
+os.pullEvent=originalPullEvent
+if not ok then error(err,0) end

@@ -45,12 +45,59 @@ function M.worker()
       if rednet.isOpen(side) then open=true; break end
     end
     if open then for _,event in ipairs(state.events) do rednet.broadcast(event,protocol) end end
-    local sender,message=rednet.receive(ackProtocol,1)
-    if sender and (not LEADERBOARD_ID or sender==LEADERBOARD_ID) and type(message)=='string' then
-        for i,event in ipairs(state.events) do
-          if event.id==message then table.remove(state.events,i); save(); break end
+    local timer=os.startTimer(1)
+    while true do
+      local event,sender,message,protocolName=os.pullEventRaw()
+      if event=='timer' and sender==timer then break end
+      if event=='rednet_message' and protocolName==ackProtocol and (not LEADERBOARD_ID or sender==LEADERBOARD_ID) and type(message)=='string' then
+        for i,pending in ipairs(state.events) do
+          if pending.id==message then table.remove(state.events,i); save(); break end
         end
+      end
     end
   end
+end
+
+-- Install only for games that do not already handle terminate themselves.
+-- Their main loop calls pullEvent, while other coroutines ignore Ctrl+T.
+function M.exitGuard(canExit)
+  local original=os.pullEvent
+  local unpackValues=table.unpack or unpack
+  os.pullEvent=function(filter)
+    while true do
+      local event={os.pullEventRaw(filter)}
+      if event[1]~='terminate' then return unpackValues(event) end
+    end
+  end
+  local ctrl=false
+  local function prompt()
+    local previous=term.redirect(term.native())
+    term.setBackgroundColor(colors.black); term.setTextColor(colors.white)
+    term.clear(); term.setCursorPos(1,1)
+    if not canExit() then
+      print('Finish the current round before exiting.')
+      term.redirect(previous)
+      return false
+    end
+    print('Administrator exit')
+    write('Password: ')
+    local password=read('*')
+    term.clear(); term.setCursorPos(1,1); term.redirect(previous)
+    return password=='Filipp'
+  end
+  return {
+    restore=function() os.pullEvent=original end,
+    pullEvent=function()
+      while true do
+        local event={os.pullEventRaw()}
+        if event[1]=='key' and (event[2]==keys.leftCtrl or event[2]==keys.rightCtrl) then ctrl=true
+        elseif event[1]=='key_up' and (event[2]==keys.leftCtrl or event[2]==keys.rightCtrl) then ctrl=false end
+        if event[1]=='terminate' or (event[1]=='key' and ctrl and event[2]==keys.r) then
+          ctrl=false
+          if prompt() then return 'casino_admin_exit' end
+        else return unpackValues(event) end
+      end
+    end,
+  }
 end
 return M
