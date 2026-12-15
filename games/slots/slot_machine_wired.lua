@@ -143,6 +143,10 @@ local function loadCardLimit(id)
         local count, untilTime = data:match("^(%d+),(%d+)%s*$")
         count, untilTime = tonumber(count), tonumber(untilTime)
         assert(count and count <= SPIN_LIMIT and untilTime and (count < SPIN_LIMIT or untilTime > 0))
+        if count>0 and count<SPIN_LIMIT and untilTime==0 then
+            untilTime=os.epoch('utc')+3600000
+            local out=assert(fs.open(path,'w')); out.write(count..','..string.format('%.0f',untilTime)); out.close()
+        end
         return {count = count, untilTime = untilTime}
     end)
     return ok and result or nil
@@ -158,16 +162,15 @@ local function limitText()
     if not cardLimit then return "Card limit unavailable" end
     local seconds = remainingPause(cardLimit)
     if seconds > 0 then return string.format("BREAK %02d:%02d", math.floor(seconds / 60), seconds % 60) end
-    local count = cardLimit.count == SPIN_LIMIT and 0 or cardLimit.count
+    local count=lb.limitStatus(cardLimit.count,cardLimit.untilTime,SPIN_LIMIT,os.epoch('utc'))
     return "Spins left: " .. (SPIN_LIMIT - count) .. "/" .. SPIN_LIMIT
 end
 
 local function reserveSpin(id)
     if not cardLimit then return false, "Card limit unavailable" end
     if remainingPause(cardLimit) > 0 then return false, "Break in progress" end
-    local count = cardLimit.count == SPIN_LIMIT and 0 or cardLimit.count
-    local nextCount = count + 1
-    local untilTime = nextCount == SPIN_LIMIT and os.epoch("utc") + COOLDOWN_MS or 0
+    local nextCount,untilTime=lb.limitAdvance(cardLimit.count,cardLimit.untilTime,SPIN_LIMIT,3600000,COOLDOWN_MS,false,os.epoch('utc'))
+    if not nextCount then return false, "Break in progress" end
     local path = limitPath(id)
     if not path then return false, "Floppy unavailable" end
     local ok = pcall(function()

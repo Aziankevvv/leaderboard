@@ -67,7 +67,16 @@ local function removePlayer(index)
   if state.buttonIndex and index<=state.buttonIndex then state.buttonIndex=state.buttonIndex-1 end
   table.remove(state.players,index)
 end
-local function active() local r={} for i,p in ipairs(state.players) do if p.stack>0 and not p.sittingOut then r[#r+1]=i end end return r end
+state.roundLimits=state.roundLimits or {}
+local function pokerStatus(account)
+  local entry=state.roundLimits[tostring(account)] or {}
+  return lb.limitStatus(entry.count,entry.deadline,30,os.epoch('utc'))
+end
+local function pokerCooldown(account)
+  local _,_,seconds=pokerStatus(account)
+  return seconds
+end
+local function active() local r={} for i,p in ipairs(state.players) do if p.stack>0 and not p.sittingOut and pokerCooldown(p.account)==0 then r[#r+1]=i end end return r end
 local function tableNumber(client)
   for i,id in ipairs(PLAYER_COMPUTERS) do if id==client then return i end end
 end
@@ -459,7 +468,9 @@ local function notifyLeft(p)
 end
 local function sendViews()
   for si,p in ipairs(state.players) do
-    local payload={type='view',name=playerName(p),stack=p.stack,phase=p.sittingOut and 'Sitting out' or (g and displayStreet() or 'Lobby'),board=visibleBoard(),turn=false}
+    local seconds=pokerCooldown(p.account)
+    local phase=seconds>0 and string.format('Cooldown %02d:%02d',math.floor(seconds/60),seconds%60) or (p.sittingOut and 'Sitting out' or (g and displayStreet() or 'Lobby'))
+    local payload={type='view',name=playerName(p),stack=p.stack,phase=phase,board=visibleBoard(),turn=false}
     if g then
       for i,mapping in ipairs(g.seatMap) do if mapping==si then
         local gp=g.players[i]; payload.cards=gp.cards; payload.stack=visibleStack(gp,i); payload.turn=not reveal and not flip and g.turn==i; payload.turnToken=tostring(state.seq)..':'..i; payload.bet=gp.bet; payload.call=math.max(0,g.current-gp.bet); payload.minRaise=g.current+g.minRaise; payload.current=g.current; payload.folded=gp.folded
@@ -481,6 +492,8 @@ local function settle()
       local payout=0; for _,r in ipairs(g.results) do if r.player==i then payout=payout+r.amount end end
       local p=state.players[si]; lb.record('Texas Poker',p.account,lbNames[p.account],g.players[i].total,payout,nil,g.leaderboardKey)
       p.stack=g.players[i].stack
+      local entry=state.roundLimits[tostring(p.account)]
+      if entry and entry.count>=30 then entry.deadline=os.epoch('utc')+900000 end
     end
     state.buttonAccount=state.players[g.seatMap[g.button]].account
     state.buttonIndex=g.seatMap[g.button]
@@ -512,6 +525,12 @@ local function startHand()
     end
   end
   local ps={} for _,si in ipairs(seats) do ps[#ps+1]={name=playerName(state.players[si]),stack=state.players[si].stack} end
+  for _,si in ipairs(seats) do
+    local key=tostring(state.players[si].account); local entry=state.roundLimits[key] or {}
+    local count,deadline=lb.limitAdvance(entry.count,entry.deadline,30,3600000,900000,false,os.epoch('utc'))
+    assert(count,'Player is on cooldown')
+    state.roundLimits[key]={count=count,deadline=deadline}
+  end
   g=E.new(ps,button,CFG.smallBlind,CFG.bigBlind,nil,state.jokerEnabled); g.seatMap=seats
   settle(); beginReveal(0); reset(reveal and 'Dealing cards' or (g.street=='Ende' and 'Hand finished' or 'Hand started'))
 end
@@ -651,6 +670,7 @@ end
 local function run()
 math.randomseed((os.epoch and os.epoch('utc') or os.time()*1000)+os.getComputerID())
 syncAutoStart()
+local limitTimer=os.startTimer(1)
 redraw(true)
 while true do
   local ev={adminGuard.pullEvent()}
@@ -707,6 +727,8 @@ while true do
     if reveal.index>#reveal.steps then reveal=nil; reset('Hand finished')
     else beginFlip(before,reveal.steps[reveal.index]) end
     dirty=true; sendPlayers=true
+  elseif ev[1]=='timer' and ev[2]==limitTimer then
+    limitTimer=os.startTimer(1); dirty=true; sendPlayers=true
   elseif ev[1]=='timer' and autoStart and ev[2]==autoStart.timer then
     autoStart.remaining=autoStart.remaining-1
     if autoStart.remaining<=0 then

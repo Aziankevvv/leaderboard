@@ -41,7 +41,7 @@ local function loadLimits()
       local id,m,count,untilTime=line:match("^(%d+)|(%a+)|(%d+)|(%d+)$")
       id,count,untilTime=tonumber(id),tonumber(count),tonumber(untilTime)
       assert(id and MODES[m] and count and untilTime and count<=MODES[m].games and
-        ((count<MODES[m].games and untilTime==0) or (count==MODES[m].games and untilTime>0)),"invalid limit record")
+        (count<MODES[m].games or untilTime>0),"invalid limit record")
       knownIds[id]=true; limitStates[id]=limitStates[id] or {}
       limitStates[id][m]={count=count,untilTime=untilTime}
     end
@@ -65,14 +65,23 @@ local function saveLimit(id,m,count,untilTime)
 end
 local function limitText(id,m)
   local count,untilTime=limitState(id,m)
-  if untilTime>0 then
+  if count>=MODES[m].games and untilTime>0 then
     local seconds=math.max(0,math.ceil((untilTime-now())/1000))
     return string.format("%02d:%02d:%02d",math.floor(seconds/3600),math.floor(seconds/60)%60,seconds%60)
   end
   return (MODES[m].games-count).."/"..MODES[m].games
 end
-local function locked(id,m) local _,untilTime=limitState(id,m); return untilTime>0 end
+local function locked(id,m) local count,untilTime=limitState(id,m); return count>=MODES[m].games and untilTime>0 end
 loadLimits()
+-- Old partial counters had no timestamp. Start a conservative window at upgrade.
+for id,modes in pairs(limitStates) do
+  for m,s in pairs(modes) do
+    if s.count>0 and s.count<MODES[m].games and s.untilTime==0 then
+      local ok,err=saveLimit(id,m,s.count,now()+(m=='high' and 86400000 or 3600000))
+      if not ok then error('Cannot migrate roulette limits: '..tostring(err),0) end
+    end
+  end
+end
 -- Names are stored separately so existing limit files remain compatible.
 local function loadCardNames()
   if not fs.exists(CONFIG.names) then return end
@@ -1088,9 +1097,9 @@ local function spin()
   -- blocks restart if any record fails or the computer stops mid-round.
   for _,p in ipairs(players) do
     local count,untilTime=limitState(p.account,mode)
-    if untilTime>0 then halt("Player is on cooldown") end
-    count=count+1
-    local expires=count==MODES[mode].games and (now()+MODES[mode].cooldown*1000) or 0
+    local expires
+    count,expires=lb.limitAdvance(count,untilTime,MODES[mode].games,mode=='high' and 86400000 or 3600000,MODES[mode].cooldown*1000,mode=='high',now())
+    if not count then halt("Player is on cooldown") end
     local ok,err=saveLimit(p.account,mode,count,expires)
     if not ok then halt("Could not save game limit: "..tostring(err)) end
   end

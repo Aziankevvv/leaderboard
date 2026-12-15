@@ -4,6 +4,22 @@ local M = {}
 local LEADERBOARD_ID = nil
 local protocol, ackProtocol = 'casino_leaderboard_v1', 'casino_leaderboard_ack_v1'
 local path = '/leaderboard_outbox'
+-- deadline is a hidden reset for partial usage and a visible cooldown when full.
+function M.limitStatus(count,deadline,maximum,now)
+  count,deadline=count or 0,deadline or 0
+  if deadline>0 and now>=deadline then return 0,0,0 end
+  if count>=maximum then return count,deadline,math.max(1,math.ceil((deadline-now)/1000)) end
+  return count,deadline,0
+end
+function M.limitAdvance(count,deadline,maximum,window,cooldown,anchored,now)
+  local blocked
+  count,deadline,blocked=M.limitStatus(count,deadline,maximum,now)
+  if blocked>0 then return nil end
+  if count==0 then deadline=now+window end
+  count=count+1
+  if count>=maximum and not anchored then deadline=now+cooldown end
+  return count,deadline
+end
 local function load()
   if not fs.exists(path) and fs.exists(path..'.bak') then fs.move(path..'.bak',path) end
   if not fs.exists(path) then return {seq=0, events={}} end

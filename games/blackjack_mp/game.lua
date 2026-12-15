@@ -114,9 +114,12 @@ end
 
 local function cooldownRemaining(account)
     local entry = limits[tostring(account)]
-    if not entry or not entry.untilTime then return 0 end
-    local seconds = math.ceil((entry.untilTime - os.epoch("utc")) / 1000)
-    if seconds > 0 then return seconds end
+    if not entry then return 0 end
+    if (entry.rounds or 0)>0 and not entry.untilTime then entry.untilTime=os.epoch('utc')+3600000; saveLimits() end
+    if not entry.untilTime then return 0 end
+    local count,deadline,seconds=lb.limitStatus(entry.rounds,entry.untilTime,maxGames,os.epoch('utc'))
+    if seconds>0 then return seconds end
+    if count>0 then return 0 end
     -- Keep the final hand reserved until it is settled; after a restart the
     -- stored deadline still prevents bypassing the cooldown.
     if activeFinalCards[tostring(account)] then return 1 end
@@ -129,11 +132,12 @@ end
 
 local function reserveRound(account)
     local key = tostring(account)
+    cooldownRemaining(account)
     local old = limits[key]
     local previous = old and {rounds = old.rounds, totalRounds = old.totalRounds, untilTime = old.untilTime} or nil
     local rounds = (old and old.rounds or 0) + 1
     local totalRounds = (old and (old.totalRounds or old.rounds) or 0) + 1
-    limits[key] = {rounds = rounds, totalRounds = totalRounds}
+    limits[key] = {rounds = rounds, totalRounds = totalRounds, untilTime=old and old.untilTime or os.epoch('utc')+3600000}
     if rounds >= maxGames then
         limits[key].untilTime = os.epoch("utc") + cooldownMillis
         activeFinalCards[key] = true
