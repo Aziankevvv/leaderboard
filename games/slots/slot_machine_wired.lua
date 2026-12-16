@@ -1,4 +1,5 @@
 local lb = require('leaderboard_client')
+assert(type(lb.limitAdvance)=='function' and type(lb.limitStatus)=='function' and type(lb.exitGuard)=='function', 'Leaderboard-Client veraltet: /leaderboard_client.lua aktualisieren')
 local lbNames = {}
 local args = {...}
 local originalPullEvent = os.pullEvent

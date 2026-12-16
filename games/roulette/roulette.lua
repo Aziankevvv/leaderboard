@@ -1,4 +1,5 @@
 local lb = require('leaderboard_client')
+assert(type(lb.limitAdvance)=='function' and type(lb.limitStatus)=='function' and type(lb.exitGuard)=='function', 'Leaderboard-Client veraltet: /leaderboard_client.lua aktualisieren')
 local lbNames = {}
 local args = {...}
 local originalPullEvent = os.pullEvent
@@ -238,6 +239,7 @@ local history={}
 local historyPage=1
 local limitsPage=1
 local rosterPage=1
+local helpOffset=1
 local clockTimer=nil
 local returnScreen=nil
 local historyWriteFailed=false
@@ -800,6 +802,50 @@ local function uRosterPages(y,pageCount)
   uLabel(third+1,y,CW-2*third,rosterPage.."/"..pageCount,C.yellow,C.green)
   uButton(CW-third+1,y,third,1,">",C.gray,C.white,rosterPage<pageCount and "roster_next" or nil)
 end
+local helpParagraphs={
+  "Welcome to European roulette! The wheel has numbers 0 to 36. Choose a game mode to begin.",
+  "SINGLE: one player. Up to $15000 total per round. After 30 games: 30 minutes cooldown.",
+  "MULTIPLAYER: up to 10 players. Up to $50000 per player per round. After 30 games: 15 minutes cooldown.",
+  "HIGH ROLLER: 2 to 10 players. No fixed table limit. Up to 10 games in 24 hours, starting with your first game.",
+  "SINGLE and MULTIPLAYER: unused games reset 1 hour after your first game if the limit has not been reached.",
+  "Insert your bank card. It will be ejected after reading. Enter your five-digit PIN on this monitor.",
+  "In MULTIPLAYER and HIGH ROLLER use ADD CARD for each player. High Roller needs at least two players with confirmed bets.",
+  "Players bet in login order on the large table. Your balance and selected chip are shown there.",
+  "SINGLE chips: 100 yellow, 200 red, 500 green, 1000 blue, 2500 black. CLR resets the chip to 100.",
+  "MULTIPLAYER chips: 100 yellow, 500 red, 1000 green, 2500 blue, 5000 black. CLR resets the chip to 100.",
+  "HIGH ROLLER starts at 10000. Buttons ADD 2500 yellow, 5000 red, 10000 green, 25000 blue or 50000 black. CLR resets to 10000.",
+  "Tap a field to place a chip. Tap more fields or repeat to stack chips. UNDO removes the last chip.",
+  "Press CONFIRM to debit your bet. Once everyone has confirmed, press SPIN below the wheel.",
+  "A single number pays 36 times your bet including stake. Dozens and columns pay 3 times. Red, black, odd, even and halves pay 2 times.",
+  "Zero only wins on a direct bet on 0. Winning bets are paid to the bank account after the spin.",
+  "After the result, each player chooses STAY or LEAVE. Previous chips are cleared for the next round.",
+  "Open LIMITS for each card's remaining games or cooldown. RESULT HISTORY shows previous winning numbers.",
+}
+local function wrapHelp(width)
+  local lines={}
+  for _,paragraph in ipairs(helpParagraphs) do
+    local line=""
+    for word in paragraph:gmatch("%S+") do
+      while #word>width do
+        if line~="" then lines[#lines+1]=line; line="" end
+        lines[#lines+1]=word:sub(1,width); word=word:sub(width+1)
+      end
+      if #line+#word+(line~="" and 1 or 0)>width then lines[#lines+1]=line; line="" end
+      line=line=="" and word or (line.." "..word)
+    end
+    if line~="" then lines[#lines+1]=line end
+    lines[#lines+1]=""
+  end
+  return lines
+end
+local function handleHelp(action)
+  if action=="help" then screen="help"; helpOffset=1; status="Use UP and DOWN to read."
+  elseif action=="help_up" then helpOffset=helpOffset-1
+  elseif action=="help_down" then helpOffset=helpOffset+1
+  elseif action=="help_close" then screen="menu"; status="Choose a game mode."
+  else return false end
+  return true
+end
 local function drawControl()
   uiButtons={}; control.setBackgroundColor(C.green); control.clear()
   uRect(1,1,CW,1,C.black); uLabel(1,1,CW,"ROULETTE - PLAYER CONTROL",C.yellow,C.black)
@@ -808,7 +854,8 @@ local function drawControl()
   local footerH=CH>=14 and 2 or 1
   local footerY=CH-1-footerH
   if screen=="menu" then
-    uLabel(1,2,CW,"SELECT GAME MODE",C.white,C.green)
+    local prompt=namesWarning and "Could not read all card names." or (speaker and "SELECT GAME MODE" or "Connect a Speaker for sound")
+    uLabel(1,2,CW,prompt,C.white,C.green)
     local w=math.floor((CW-5)/2)
     local menuGap=CH>=12 and 1 or 0
     local h=math.floor((footerY-4-menuGap)/2)
@@ -886,6 +933,21 @@ local function drawControl()
         uLabel(1,spinY+math.floor((spinH-1)/2),CW,"SPIN ON TABLE",C.yellow,C.green)
       end
     end
+  elseif screen=="help" then
+    local lines=wrapHelp(CW-2)
+    local pageSize=math.max(1,CH-6)
+    local lastOffset=math.max(1,#lines-pageSize+1)
+    helpOffset=math.max(1,math.min(helpOffset,lastOffset))
+    uLabel(1,2,CW,"HOW TO PLAY "..helpOffset.."/"..lastOffset,C.yellow,C.green)
+    for row=1,pageSize do
+      local line=lines[helpOffset+row-1]; if not line then break end
+      control.setBackgroundColor(C.green); control.setTextColor(C.white)
+      control.setCursorPos(2,row+2); control.write(line)
+    end
+    local half=math.floor(CW/2)
+    uButton(1,CH-3,half,1,"UP",C.gray,C.white,helpOffset>1 and "help_up" or nil)
+    uButton(half+1,CH-3,CW-half,1,"DOWN",C.blue,C.white,helpOffset<lastOffset and "help_down" or nil)
+    uButton(1,CH-1,CW,1,"BACK",C.orange,C.black,"help_close")
   elseif screen=="limits" then
     local ids={}; for id in pairs(knownIds) do ids[#ids+1]=id end; table.sort(ids)
     local pageSize=math.max(1,math.floor((CH-6)/4))
@@ -941,7 +1003,12 @@ local function drawControl()
   else
     uLabel(1,math.floor(CH/2),CW,screen=="spinning" and "WHEEL SPINNING" or "GAME PAUSED",C.yellow,C.green)
   end
-  if screen=="menu" or screen=="lobby" or screen=="results" or screen=="betting" then
+  if screen=="menu" then
+    uActionButton(1,footerY,CW,footerH,"HOW TO PLAY",C.blue,C.white,"help")
+    local half=math.floor(CW/2)
+    uActionButton(1,CH-1,half,2,CW<25 and "HISTORY" or "RESULT HISTORY",C.blue,C.white,"history")
+    uActionButton(half+1,CH-1,CW-half,2,"LIMITS",C.brown,C.white,"limits")
+  elseif screen=="lobby" or screen=="results" or screen=="betting" then
     local half=math.floor(CW/2)
     uActionButton(1,footerY,half,footerH,CW<25 and "HISTORY" or "RESULT HISTORY",C.blue,C.white,"history")
     uActionButton(half+1,footerY,CW-half,footerH,"LIMITS",C.brown,C.white,"limits")
@@ -949,7 +1016,7 @@ local function drawControl()
     local col=last and (last==0 and "GREEN" or (red[last] and "RED" or "BLACK")) or ""
     uLabel(1,CH-1,CW,last and ("LAST: "..last.." "..col) or "NO RESULTS YET",C.yellow,C.green)
   end
-  uRect(1,CH,CW,1,C.black); uLabel(1,CH,CW,status,C.white,C.black)
+  if screen~="menu" then uRect(1,CH,CW,1,C.black); uLabel(1,CH,CW,status,C.white,C.black) end
 end
 local function draw()
   drawTable()
@@ -1251,6 +1318,7 @@ while true do
           if #input~=5 then status="PIN must contain 5 digits"
           else local pin=input; input=""; login(pin); pin=nil end
         elseif a=="join" then waitForCard()
+        elseif handleHelp(a) then
         elseif a=="history" then returnScreen=screen; screen="history"; historyPage=1
         elseif a=="limits" then returnScreen=screen; screen="limits"; limitsPage=1
         elseif a=="limits_prev" then limitsPage=math.max(1,limitsPage-1)
