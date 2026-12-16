@@ -471,9 +471,9 @@ local function notifyLeft(p)
 end
 local function sendViews()
   for si,p in ipairs(state.players) do
-    local count,_,seconds=pokerStatus(p.account)
+    local seconds=pokerCooldown(p.account)
     local phase=seconds>0 and string.format('Cooldown %02d:%02d',math.floor(seconds/60),seconds%60)
-      or (p.sittingOut and 'Sitting out' or ((not g or (g.street=='Ende' and not reveal)) and ((30-count)..'/30 hands') or displayStreet()))
+      or (p.sittingOut and 'Sitting out' or (g and displayStreet() or 'Lobby'))
     local payload={type='view',name=playerName(p),stack=p.stack,phase=phase,board=visibleBoard(),turn=false}
     if g then
       for i,mapping in ipairs(g.seatMap) do if mapping==si then
