@@ -97,7 +97,8 @@ return function(isHost)
         local seconds = remaining(entry)
         if request.action == "status" then
             return {ok = true, remaining = seconds, rounds = entry.rounds or 0,
-                totalRounds = entry.totalRounds or entry.rounds or 0}
+                totalRounds = entry.totalRounds or entry.rounds or 0,
+                resetAt = (entry.rounds or 0) < maxRounds and entry.untilTime or nil}
         elseif request.action == "reserve" then
             entry.pending = entry.pending or {}
             if entry.pending[request.id] then return {ok = true, token = request.id} end

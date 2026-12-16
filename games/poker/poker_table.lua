@@ -69,6 +69,7 @@ local function removePlayer(index)
   table.remove(state.players,index)
 end
 state.roundLimits=state.roundLimits or {}
+local limitTimer
 local function pokerStatus(account)
   local entry=state.roundLimits[tostring(account)] or {}
   return lb.limitStatus(entry.count,entry.deadline,30,os.epoch('utc'))
@@ -111,6 +112,7 @@ local function request(kind,account,amount,pin,metadata)
   local timer=os.startTimer(8)
   while true do
     local event={adminGuard.pullEvent()}
+    if event[1]=='timer' and event[2]==limitTimer then limitTimer=os.startTimer(1) end
     local sender,res=event[2],event[3]
     if event[1]=='rednet_message' and event[4]=='banking' and sender==CFG.bank and type(res)=='table' and res[1]==kind..'R' and type(res[2])=='boolean' then
       if os.cancelTimer then os.cancelTimer(timer) end
@@ -469,8 +471,9 @@ local function notifyLeft(p)
 end
 local function sendViews()
   for si,p in ipairs(state.players) do
-    local seconds=pokerCooldown(p.account)
-    local phase=seconds>0 and string.format('Cooldown %02d:%02d',math.floor(seconds/60),seconds%60) or (p.sittingOut and 'Sitting out' or (g and displayStreet() or 'Lobby'))
+    local count,_,seconds=pokerStatus(p.account)
+    local phase=seconds>0 and string.format('Cooldown %02d:%02d',math.floor(seconds/60),seconds%60)
+      or (p.sittingOut and 'Sitting out' or ((not g or (g.street=='Ende' and not reveal)) and ((30-count)..'/30 hands') or displayStreet()))
     local payload={type='view',name=playerName(p),stack=p.stack,phase=phase,board=visibleBoard(),turn=false}
     if g then
       for i,mapping in ipairs(g.seatMap) do if mapping==si then
@@ -671,7 +674,7 @@ end
 local function run()
 math.randomseed((os.epoch and os.epoch('utc') or os.time()*1000)+os.getComputerID())
 syncAutoStart()
-local limitTimer=os.startTimer(1)
+limitTimer=os.startTimer(1)
 redraw(true)
 while true do
   local ev={adminGuard.pullEvent()}

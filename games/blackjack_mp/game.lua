@@ -374,6 +374,23 @@ function writeCenterRem(text, y, player)
     writeRem(text, player)
 end
 
+local function refreshPartialLimits()
+    if roundInProgress then return end
+    for index,seat in ipairs(betting or {}) do
+        local account=seat[4]
+        local entry=account and limits[tostring(account)]
+        if seat[3] and not seat[1] and not seat[2] and entry and
+            (entry.rounds or 0)>0 and entry.rounds<maxGames and
+            entry.untilTime and entry.untilTime<=os.epoch("utc") then
+            cooldownRemaining(account)
+            backgroundRem(colours.green,players[index])
+            textRem(colours.yellow,players[index])
+            cursorRem(1,15,players[index])
+            lineRem(15,players[index])
+            writeCenterRem("Games left: "..maxGames.." / "..maxGames,15,players[index])
+        end
+    end
+end
 local function updateCooldownDisplays()
     for index, display in pairs(cooldownDisplays) do
         local seconds = cooldownRemaining(display.account)
@@ -1376,6 +1393,7 @@ end
 local function runCooldownDisplays()
     while true do
         updateCooldownDisplays()
+        refreshPartialLimits()
         sleep(1)
     end
 end

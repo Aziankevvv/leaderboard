@@ -828,10 +828,14 @@ local function diskWatcher()
 end
 
 local function animationLoop()
+    local lastLimitText=nil
     while true do
         if autoSpinEnabled then autoBlink = not autoBlink end
-        if (graphicMode or autoSpinEnabled or (cardLimit and cardLimit.count == SPIN_LIMIT))
+        local currentLimitText=cardId and limitText() or nil
+        local limitChanged=currentLimitText~=lastLimitText
+        if (graphicMode or autoSpinEnabled or limitChanged or (cardLimit and cardLimit.count == SPIN_LIMIT))
             and not busy and not passwordPromptActive then draw() end
+        if not busy and not passwordPromptActive then lastLimitText=currentLimitText end
         sleep(0.25)
     end
 end

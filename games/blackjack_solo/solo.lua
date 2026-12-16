@@ -304,6 +304,17 @@ end
 
 local function touchNumber(prompt, masked, allowExit, progress)
     local value = ""
+    local refreshTimer
+    local function scheduleRefresh()
+        if progress and progress.resetAt then
+            refreshTimer=os.startTimer(math.max(0, (progress.resetAt-os.epoch("utc"))/1000))
+        end
+    end
+    local function finishInput(result)
+        if refreshTimer then os.cancelTimer(refreshTimer) end
+        return result
+    end
+    scheduleRefresh()
     local width, height = term.getSize()
     local keyHeight = height >= 16 and 2 or 1
     local rowGap = height >= 19 and 1 or 0
@@ -378,10 +389,18 @@ local function touchNumber(prompt, masked, allowExit, progress)
             end
         end
 
-        local event, side, x, y = os.pullEvent("monitor_touch")
-        if side == monitorSide then
+        local event, side, x, y = os.pullEvent()
+        if event == "timer" and side == refreshTimer then
+            refreshTimer=nil
+            local entry=getLimitStatus(progress.card)
+            if entry.remaining>0 then return finishInput(nil) end
+            progress.left=math.max(0,roundsBeforeCooldown-entry.rounds)
+            progress.played=entry.totalRounds
+            progress.resetAt=entry.resetAt
+            scheduleRefresh()
+        elseif event == "monitor_touch" and side == monitorSide then
             if allowExit and x >= width - 5 and y <= 2 then
-                return nil
+                return finishInput(nil)
             end
             for row = 1, 4 do
                 for column = 1, 3 do
@@ -390,7 +409,7 @@ local function touchNumber(prompt, masked, allowExit, progress)
                         if row == 4 and column == 1 then
                             value = string.sub(value, 1, #value - 1)
                         elseif row == 4 and column == 3 then
-                            return value
+                            return finishInput(value)
                         elseif not masked or #value < 5 then
                             value = value .. labels[row][column]
                         end
@@ -510,7 +529,7 @@ local function readBet(balance, account)
             print("Card ID: " .. tostring(account) .. "  Total played: " .. played)
             print(tostring(roundsBeforeCooldown) .. "/" .. roundsLeft .. " left before cooldown")
         end
-        local progress = {card = account, played = played, left = roundsLeft}
+        local progress = {card = account, played = played, left = roundsLeft, resetAt = entry.resetAt}
         local input = readInput(monitor and "MAX BET: $5000" or "Max bet $5000 (or type exit):", false, true, progress)
         if input == nil then return nil end
         local amount = tonumber(input)
