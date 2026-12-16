@@ -4,9 +4,16 @@ local protocol = "blackjack_solo_limits_v1"
 local replyProtocol = "blackjack_solo_limits_reply_v1"
 local hostname = "blackjack_solo_limits"
 local limitsFile = "/blackjack_solo_limits.dat"
-local lb = require('leaderboard_client')
 local maxRounds = 20
 local cooldownMillis = 20 * 60 * 1000
+
+-- dofile runs this module without the shell's require in ComputerCraft 1.89.
+local function limitStatus(count, deadline, maximum, now)
+    count, deadline = count or 0, deadline or 0
+    if deadline > 0 and now >= deadline then return 0, 0, 0 end
+    if count >= maximum then return count, deadline, math.max(1, math.ceil((deadline - now) / 1000)) end
+    return count, deadline, 0
+end
 
 local function loadFile()
     if not fs.exists(limitsFile) then return {} end
@@ -45,7 +52,7 @@ return function(isHost)
 
     local function remaining(entry)
         if not entry.untilTime then return 0 end
-        local count,deadline,seconds=lb.limitStatus(entry.rounds,entry.untilTime,maxRounds,os.epoch('utc'))
+        local count,deadline,seconds=limitStatus(entry.rounds,entry.untilTime,maxRounds,os.epoch('utc'))
         if seconds>0 then return seconds end
         if count>0 then return 0 end
         if entry.pending and next(entry.pending) then return (entry.rounds or 0)>=maxRounds and 1 or 0 end
