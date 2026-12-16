@@ -673,7 +673,7 @@ local function nextSession()
   return nil
 end
 local function enoughPlayers()
-  if mode~="high" then return true end
+  if mode=="single" then return true end
   local count=0
   for _,s in ipairs(sessions) do
     if s.roundBet or not locked(s.account,mode) then count=count+1 end
@@ -681,7 +681,7 @@ local function enoughPlayers()
   return count>=2
 end
 local function readyToSpin()
-  return #players>=(mode=="high" and 2 or 1) and not nextSession()
+  return #players>=(mode=="single" and 1 or 2) and not nextSession()
 end
 local spinGlyphs={
   {"01111","10000","10000","01110","00001","00001","11110"},
@@ -805,11 +805,11 @@ end
 local helpParagraphs={
   "Welcome to European roulette! The wheel has numbers 0 to 36. Choose a game mode to begin.",
   "SINGLE: one player. Up to $15000 total per round. After 30 games: 30 minutes cooldown.",
-  "MULTIPLAYER: up to 10 players. Up to $50000 per player per round. After 30 games: 15 minutes cooldown.",
+  "MULTIPLAYER: 2 to 10 players. Up to $50000 per player per round. After 30 games: 15 minutes cooldown.",
   "HIGH ROLLER: 2 to 10 players. No fixed table limit. Up to 10 games in 24 hours, starting with your first game.",
   "SINGLE and MULTIPLAYER: unused games reset 1 hour after your first game if the limit has not been reached.",
   "Insert your bank card. It will be ejected after reading. Enter your five-digit PIN on this monitor.",
-  "In MULTIPLAYER and HIGH ROLLER use ADD CARD for each player. High Roller needs at least two players with confirmed bets.",
+  "In MULTIPLAYER and HIGH ROLLER use ADD CARD for each player. Both modes need at least two players with confirmed bets.",
   "Players bet in login order on the large table. Your balance and selected chip are shown there.",
   "SINGLE chips: 100 yellow, 200 red, 500 green, 1000 blue, 2500 black. CLR resets the chip to 100.",
   "MULTIPLAYER chips: 100 yellow, 500 red, 1000 green, 2500 blue, 5000 black. CLR resets the chip to 100.",
@@ -914,8 +914,10 @@ local function drawControl()
         uButton(left+1,y,middle,rh,s.decided and "STAYING" or "STAY",C.lime,C.black,not s.decided and "stay" or nil,s)
         uButton(left+middle+1,y,right,rh,"LEAVE",C.red,C.white,"leave",s)
       else
-        local title=s.roundBet and "READY" or (locked(s.account,mode) and "LOCK" or (s==nextPlayer and enoughPlayers() and "PLAY" or "WAIT"))
-        uButton(left+1,y,middle,rh,title,C.lime,C.black,s==nextPlayer and enoughPlayers() and "select" or nil,s)
+        local selectable=s==nextPlayer and enoughPlayers()
+        local waiting=middle>=7 and "WAITING" or "WAIT"
+        local title=s.roundBet and "READY" or (locked(s.account,mode) and "LOCK" or (selectable and "PLAY" or waiting))
+        uButton(left+1,y,middle,rh,title,selectable and C.lime or C.gray,C.black,selectable and "select" or nil,s)
         uButton(left+middle+1,y,right,rh,"LEAVE",C.red,C.white,"leave",s)
       end
     end
@@ -1086,7 +1088,7 @@ local function bank(command,acct,amount,pin)
   end
 end
 local function beginPlayer(player)
-  if not enoughPlayers() then screen="lobby"; status="High Roller needs at least 2 players."; return end
+  if not enoughPlayers() then screen="lobby"; status=MODES[mode].title.." needs at least 2 players."; return end
   if locked(player.account,mode) then screen="lobby"; status="Cooldown: "..limitText(player.account,mode); return end
   current=player; bets={}; total=0; chip=MODES[mode].initial; selectedChip=1
   rosterPage=1
@@ -1100,6 +1102,9 @@ local function beginPlayer(player)
   end
 end
 local function login(pin)
+  if #sessions>=CONFIG.maxPlayers then
+    account=nil; cardName=nil; cardNameRead=false; screen="lobby"; status="Table full ("..CONFIG.maxPlayers.." players)."; return
+  end
   status="Checking account with bank..."; draw()
   local ok,res=bank("bal",account,nil,pin)
   if ok~=true or not tonumber(res) then
@@ -1117,13 +1122,13 @@ local function login(pin)
   sessions[#sessions+1]=session
   current=nil; account=nil; bets={}; total=0; screen="lobby"; status="Signed in. Players bet in login order."
   if locked(session.account,mode) then status="Cooldown: "..limitText(session.account,mode)..". Other modes available."
-  elseif not enoughPlayers() then status="High Roller needs at least 2 players. Add a card."
+  elseif not enoughPlayers() then status=MODES[mode].title.." needs at least 2 players. Add a card."
   elseif #players>0 and nextSession()==session then beginPlayer(session) end
   if not nameSaved then status="Could not save card name." end
 end
 local function submitPlayer()
   if not current then screen="lobby"; status="Please sign in first."; return end
-  if not enoughPlayers() then screen="lobby"; status="High Roller needs at least 2 players."; return end
+  if not enoughPlayers() then screen="lobby"; status=MODES[mode].title.." needs at least 2 players."; return end
   if locked(current.account,mode) then screen="lobby"; status="Cooldown: "..limitText(current.account,mode); return end
   if MODES[mode].limit and total>MODES[mode].limit then status="Round limit exceeded."; return end
   status="Checking balance..."; draw()
@@ -1150,7 +1155,7 @@ local function submitPlayer()
   else screen="lobby"; status="All bets accepted. Press SPIN." end
 end
 local function spin()
-  if mode=="high" and #players<2 then status="High Roller needs 2 confirmed players."; return end
+  if mode~="single" and #players<2 then status=MODES[mode].title.." needs 2 confirmed players."; return end
   if #players==0 or nextSession() then status="Each signed-in player must bet or leave first."; return end
   local index=math.random(1,37)
   result=wheel[index]
@@ -1238,6 +1243,7 @@ local function cardInserted(side)
   account=id; cardName=name; cardNameRead=nameOK; input=""; screen="pin"; status="Enter your five-digit PIN."
 end
 local function waitForCard()
+  if #sessions>=CONFIG.maxPlayers then screen="lobby"; status="Table full ("..CONFIG.maxPlayers.." players)."; return end
   screen="waiting"; account=nil; cardName=nil; cardNameRead=false; input=""
   status="Insert bank card."
   local found=false
