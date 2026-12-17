@@ -244,6 +244,9 @@ local clockTimer=nil
 local returnScreen=nil
 local historyWriteFailed=false
 local rotation,ballAngle=0,0
+-- CASINO_ANIMATED_FELT_V1: deterministic decoration; never consumes game RNG.
+local backgroundFrame=0
+local backgroundInterval=0.35
 
 local function rect(x,y,w,h,bg)
   if w<=0 or h<=0 then return end
@@ -306,6 +309,74 @@ local function drawFelt()
     mon.setCursorPos(1,y)
     mon.blit(feltRows[y],fg,bg)
   end
+end
+-- Paint only visible felt. Keep wheel, bets, chip controls, titles and SPIN untouched.
+local feltSpans
+local finePixels={string.char(129),string.char(130),string.char(132),string.char(136),string.char(144)}
+local function ambientSpace(x,y)
+  if x<=1 or x>=W or y<=2 or y>H then return false end
+  if x>=bx and x<=math.min(W,bx+boardW) and y>=boardY and y<=math.min(H,controlY+controlH-1) then return false end
+  if x>=3 and x<=wheelW-2 and y>=wheelCY+wheelRY+1 then return false end
+  local dx,dy=x-wheelCX,y-wheelCY
+  if math.abs(dx)<=wheelRX and math.abs(dy)<=wheelRY then
+    -- Leave a generous margin for moving wheel labels, the ball and highlights.
+    if (dx/wheelRX)^2+(dy/wheelRY)^2<=1.44 then return false end
+  end
+  return true
+end
+local function buildFeltSpans()
+  local spans={}
+  for y=3,H do
+    local x=2
+    while x<W do
+      while x<W and not ambientSpace(x,y) do x=x+1 end
+      local first=x
+      while x<W and ambientSpace(x,y) do x=x+1 end
+      if first<x then spans[#spans+1]={x=first,y=y,width=x-first} end
+    end
+  end
+  return spans
+end
+local function drawAmbientFelt()
+  if not feltSpans then feltSpans=buildFeltSpans() end
+  local base,green,gold,light=colorDigit(feltSpeckColor),colorDigit(C.green),colorDigit(C.orange),colorDigit(C.yellow)
+  for _,span in ipairs(feltSpans) do
+    local chars,fg={},{}
+    local y=span.y
+    for i=1,span.width do
+      local x=span.x+i-1
+      local wave=(2*x+3*y-2*backgroundFrame)%61
+      local grain=(x*29+y*17+x*y*3)%97
+      local glint=(x*37+y*43+backgroundFrame*11)%337
+      local ch=feltRows[y]:sub(x,x)
+      local color=base
+      if glint==0 then
+        ch=finePixels[(x+y+backgroundFrame)%#finePixels+1]; color=light
+      elseif glint==1 then
+        ch=finePixels[(x+y+backgroundFrame)%#finePixels+1]; color=gold
+      elseif wave<7 and grain%3==0 then
+        ch=finePixels[(x+2*y+math.floor(backgroundFrame/2))%#finePixels+1]
+      end
+      chars[i],fg[i]=ch,color
+    end
+    mon.setCursorPos(span.x,y)
+    mon.blit(table.concat(chars),table.concat(fg),string.rep(green,span.width))
+  end
+  -- Subpixel golden glints sweep the existing side rails, restoring their studs.
+  for y=3,H do
+    local stud=y>=5 and (y-5)%6==0
+    local rail=stud and light or gold
+    local sparkle=not stud and (2*y-backgroundFrame)%23<2
+    local ch=sparkle and finePixels[(y+backgroundFrame)%#finePixels+1] or " "
+    for _,x in ipairs({1,W}) do
+      local boardHere=x>=bx and x<=bx+boardW and y>=boardY and y<=controlY+controlH-1
+      if not boardHere then mon.setCursorPos(x,y); mon.blit(ch,light,rail) end
+    end
+  end
+end
+local function advanceBackground()
+  backgroundFrame=(backgroundFrame+1)%20226
+  drawAmbientFelt()
 end
 -- Wenn Platz ist, Beschriftungen als gut lesbare Pixelbuchstaben zeichnen.
 local function bigLabel(x,y,w,h,s,fg,bg,maxScale)
@@ -755,6 +826,7 @@ local function drawTable()
     drawSpinButton(3,y,wheelW-4,H-y+1)
   end
   drawBoard()
+  drawAmbientFelt()
 end
 local function uRect(x,y,w,h,bg)
   control.setBackgroundColor(bg)
@@ -1023,7 +1095,8 @@ end
 local function draw()
   drawTable()
   drawControl()
-  clockTimer=os.startTimer(1)
+  if clockTimer and os.cancelTimer then os.cancelTimer(clockTimer) end
+  clockTimer=os.startTimer(backgroundInterval)
 end
 
 -- Anhaengen statt Ueberschreiben: fruehere Transaktionsstaende bleiben erhalten.
@@ -1185,6 +1258,7 @@ local function spin()
       a=a+((target-a+math.pi)%TWO_PI-math.pi)*(frame-72)/18
     end
     drawWheel(rotation,a,0.83-0.10*t)
+    if frame%4==0 then advanceBackground() end
     local beat=t<0.7 and 3 or 5
     if frame%beat==0 then
       sound("hat",0.5,math.floor(12+6*t))
@@ -1280,7 +1354,9 @@ while true do
     pressedTimer=nil; pressedKey=nil
     if screen=="betting" then draw() end
   elseif event=="timer" and side==clockTimer then
-    drawControl(); clockTimer=os.startTimer(1)
+    advanceBackground()
+    if backgroundFrame%3==0 then drawControl() end
+    clockTimer=os.startTimer(backgroundInterval)
   elseif event=="monitor_touch" and (side==CONFIG.monitor or side==controlName) then
     local activeButtons=side==CONFIG.monitor and buttons or uiButtons
     for _,b in ipairs(activeButtons) do
