@@ -106,7 +106,7 @@ local CONFIG = {
   trustedComputers = nil,
 }
 local PROTOCOL, ACK = 'casino_leaderboard_v1', 'casino_leaderboard_ack_v1'
-local games = {'Texas Poker','Roulette','Blackjack MP','Blackjack Solo','Slot Machine','Nilgold','Luna 243'}
+local games = {'Texas Poker','Roulette','Blackjack MP','Blackjack Solo','Slot Machine','Nilgold','Luna 243','Peak Rush','Pharaoh Rise'}
 local monitor = CONFIG.monitor and peripheral.wrap(CONFIG.monitor) or peripheral.find('monitor')
 assert(monitor, 'Connect a monitor')
 local monitorName = peripheral.getName(monitor)
@@ -222,8 +222,8 @@ end
 local function sendPage(sender,q)
   if CONFIG.trustedComputers and not CONFIG.trustedComputers[sender] then return end
   if type(q)~="table" or not number(q.page) or not number(q.token)
-      or (q.mode~="casino" and q.mode~="nilgold" and q.mode~="luna") then return end
-  local filter=({nilgold="Nilgold",luna="Luna 243"})[q.mode]
+      or (q.mode~="casino" and q.mode~="nilgold" and q.mode~="luna" and q.mode~="peakrush" and q.mode~="pharaoh") then return end
+  local filter=({nilgold="Nilgold",luna="Luna 243",peakrush="Peak Rush",pharaoh="Pharaoh Rise"})[q.mode]
   local ranked=list(filter)
   local pages=math.max(1,math.ceil(#ranked/5))
   local page=math.max(1,math.min(pages,math.floor(q.page)))
@@ -245,19 +245,21 @@ local function render()
   if selected and db.players[selected] then
     local p=db.players[selected]
     local suffix='  #'..p.account
-    put(2,4,cardName(p,W-1-#suffix)..suffix,colors.yellow)
-    put(2,5,'TOTAL: '..cash(p.net),p.net>=0 and colors.lime or colors.red)
-    put(2,6,'BALANCE: '..(p.balance and string.format('%.0f',p.balance) or '?'),colors.white)
-    put(2,7,'W '..p.wins..'  L '..p.losses..'  D '..p.draws..'  WR '..rate(p.wins,p.losses),colors.lightBlue)
-    bar(8,W<35 and 'GAME            N WIN%     NET' or 'GAME          PLAY  WIN%     NET',colors.gray)
+    local head=math.min(8,H-#games-1)
+    local first=math.min(4,head-3)
+    put(2,first,cardName(p,W-1-#suffix)..suffix,colors.yellow)
+    put(2,first+1,'TOTAL: '..cash(p.net),p.net>=0 and colors.lime or colors.red)
+    put(2,first+2,'BALANCE: '..(p.balance and string.format('%.0f',p.balance) or '?'),colors.white)
+    if head>7 then put(2,7,'W '..p.wins..'  L '..p.losses..'  D '..p.draws..'  WR '..rate(p.wins,p.losses),colors.lightBlue) end
+    bar(head,W<35 and 'GAME            N WIN%     NET' or 'GAME          PLAY  WIN%     NET',colors.gray)
     for i,game in ipairs(games) do
       local s=p.games[game] or {plays=0,wins=0,losses=0,net=0}
       local line=W<35 and string.format('%-14s %2d %4s %7s',game,s.plays,rate(s.wins,s.losses),cash(s.net))
         or string.format('%-14s %3d %5s %8s',game,s.plays,rate(s.wins,s.losses),cash(s.net))
-      put(2,8+i,line,s.net>=0 and colors.lime or colors.red)
+      put(2,head+i,line,s.net>=0 and colors.lime or colors.red)
     end
-    if H>=19 then put(2,H-3,'BAL: last known bank balance',colors.lightGray) end
-    local height=math.min(3,H-8-#games)
+    if H-3>head+#games then put(2,H-3,'BAL: last known bank balance',colors.lightGray) end
+    local height=math.max(1,math.min(3,H-head-#games))
     button(2,H-height+1,math.min(14,W-2),height,'< BACK',colors.blue,colors.white)
   else
     local a=list(); local perPage=math.max(1,math.floor((H-6)/3)); local pages=math.max(1,math.ceil(#a/perPage))
@@ -301,7 +303,7 @@ while true do
     if accountUpdate(ev[2],ev[3]) then render() end
   elseif ev[1]=='monitor_touch' and ev[2]==monitorName then
     local x,y=ev[3],ev[4]
-    if y>=H-2 and (not selected or y>8+#games) then
+    if y>=H-2 and (not selected or y>math.min(8+#games,H-1)) then
       if selected and x<=15 then selected=nil
       elseif not selected and x>=2 and x<=11 then page=page-1
       elseif not selected and x>=W-10 and x<=W-1 then page=page+1 end
