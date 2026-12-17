@@ -106,7 +106,7 @@ local CONFIG = {
   trustedComputers = nil,
 }
 local PROTOCOL, ACK = 'casino_leaderboard_v1', 'casino_leaderboard_ack_v1'
-local games = {'Texas Poker','Roulette','Blackjack MP','Blackjack Solo','Slot Machine','Nilgold'}
+local games = {'Texas Poker','Roulette','Blackjack MP','Blackjack Solo','Slot Machine','Nilgold','Luna 243'}
 local monitor = CONFIG.monitor and peripheral.wrap(CONFIG.monitor) or peripheral.find('monitor')
 assert(monitor, 'Connect a monitor')
 local monitorName = peripheral.getName(monitor)
@@ -222,8 +222,8 @@ end
 local function sendPage(sender,q)
   if CONFIG.trustedComputers and not CONFIG.trustedComputers[sender] then return end
   if type(q)~="table" or not number(q.page) or not number(q.token)
-      or (q.mode~="casino" and q.mode~="nilgold") then return end
-  local filter=q.mode=="nilgold" and "Nilgold" or nil
+      or (q.mode~="casino" and q.mode~="nilgold" and q.mode~="luna") then return end
+  local filter=({nilgold="Nilgold",luna="Luna 243"})[q.mode]
   local ranked=list(filter)
   local pages=math.max(1,math.ceil(#ranked/5))
   local page=math.max(1,math.min(pages,math.floor(q.page)))
