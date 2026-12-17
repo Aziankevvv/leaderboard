@@ -568,6 +568,14 @@ local function drawWheel(rot,ball,radius)
     label(wheelCX-2,wheelCY,5,text,C.black,C.yellow)
   end
 end
+-- CASINO_IDLE_WHEEL_V1: decoration follows the wheel without changing the result.
+local function animateIdleWheel()
+  if screen=="spinning" then return end
+  local step=0.08
+  rotation=(rotation+step)%TWO_PI
+  ballAngle=(ballAngle+step)%TWO_PI
+  drawWheel(rotation,ballAngle,0.73)
+end
 local function header(s)
   rect(1,1,W,2,C.black)
   label(1,1,W,"R O U L E T T E   |   EUROPEAN   |   0 - 36",C.yellow,C.black)
@@ -1249,10 +1257,11 @@ local function spin()
     if not ok then halt("Could not save game limit: "..tostring(err)) end
   end
   screen="spinning"; status="No more bets!"; draw(); sound("bass",0.8,5)
+  local spinRotation,spinBall=rotation,ballAngle
   for frame=1,90 do
     local t=frame/90
-    rotation=frame*0.16
-    local a=-frame*(0.6-0.35*t)
+    rotation=spinRotation+frame*0.16
+    local a=spinBall-frame*(0.6-0.35*t)
     if frame>72 then
       local target=rotation+(index-1)*TWO_PI/37
       a=a+((target-a+math.pi)%TWO_PI-math.pi)*(frame-72)/18
@@ -1354,6 +1363,7 @@ while true do
     pressedTimer=nil; pressedKey=nil
     if screen=="betting" then draw() end
   elseif event=="timer" and side==clockTimer then
+    animateIdleWheel()
     advanceBackground()
     if backgroundFrame%3==0 then drawControl() end
     clockTimer=os.startTimer(backgroundInterval)
