@@ -106,7 +106,7 @@ local CONFIG = {
   trustedComputers = nil,
 }
 local PROTOCOL, ACK = 'casino_leaderboard_v1', 'casino_leaderboard_ack_v1'
-local games = {'Texas Poker','Roulette','Blackjack MP','Blackjack Solo','Slot Machine','Nilgold','Luna 243','Peak Rush','Pharaoh Rise'}
+local games = {'Texas Poker','Roulette','Blackjack MP','Blackjack Solo','Slot Machine','Nilgold','Luna 243','Peak Rush','Pharaoh Rise','Plinko','Dawn of Horus'}
 local monitor = CONFIG.monitor and peripheral.wrap(CONFIG.monitor) or peripheral.find('monitor')
 assert(monitor, 'Connect a monitor')
 local monitorName = peripheral.getName(monitor)
@@ -222,8 +222,9 @@ end
 local function sendPage(sender,q)
   if CONFIG.trustedComputers and not CONFIG.trustedComputers[sender] then return end
   if type(q)~="table" or not number(q.page) or not number(q.token)
-      or (q.mode~="casino" and q.mode~="nilgold" and q.mode~="luna" and q.mode~="peakrush" and q.mode~="pharaoh") then return end
-  local filter=({nilgold="Nilgold",luna="Luna 243",peakrush="Peak Rush",pharaoh="Pharaoh Rise"})[q.mode]
+      or type(q.mode)~="string" then return end
+  local filter=({nilgold="Nilgold",luna="Luna 243",peakrush="Peak Rush",pharaoh="Pharaoh Rise",plinko="Plinko",horus="Dawn of Horus"})[q.mode]
+  if q.mode~="casino" and not filter then return end
   local ranked=list(filter)
   local pages=math.max(1,math.ceil(#ranked/5))
   local page=math.max(1,math.min(pages,math.floor(q.page)))
@@ -246,10 +247,16 @@ local function render()
     local p=db.players[selected]
     local suffix='  #'..p.account
     local head=math.min(8,H-#games-1)
-    local first=math.min(4,head-3)
+    local first=math.max(2,math.min(4,head-3))
+    if first==2 then bar(2,"",colors.black) end
     put(2,first,cardName(p,W-1-#suffix)..suffix,colors.yellow)
-    put(2,first+1,'TOTAL: '..cash(p.net),p.net>=0 and colors.lime or colors.red)
-    put(2,first+2,'BALANCE: '..(p.balance and string.format('%.0f',p.balance) or '?'),colors.white)
+    local balance=p.balance and string.format('%.0f',p.balance) or '?'
+    if head==4 then
+      put(2,3,'TOTAL: '..cash(p.net)..'  BAL '..balance,colors.white)
+    else
+      put(2,first+1,'TOTAL: '..cash(p.net),p.net>=0 and colors.lime or colors.red)
+      put(2,first+2,'BALANCE: '..balance,colors.white)
+    end
     if head>7 then put(2,7,'W '..p.wins..'  L '..p.losses..'  D '..p.draws..'  WR '..rate(p.wins,p.losses),colors.lightBlue) end
     bar(head,W<35 and 'GAME            N WIN%     NET' or 'GAME          PLAY  WIN%     NET',colors.gray)
     for i,game in ipairs(games) do
